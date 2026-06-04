@@ -1,0 +1,7 @@
+node_modules/
+.DS_Store
+*.log
+
+# 模型文件较大，请本地放置或自行上传
+*.glb
+*.gltf

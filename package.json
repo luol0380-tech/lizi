@@ -1,0 +1,12 @@
+{
+  "name": "lizi-duduniao",
+  "private": true,
+  "scripts": {
+    "postinstall": "mkdir -p vendor/jsm && cp node_modules/three/build/three.module.js vendor/ && cp -r node_modules/three/examples/jsm/. vendor/jsm/",
+    "dev": "npx --yes serve -l 5173 .",
+    "start": "npm run dev"
+  },
+  "dependencies": {
+    "three": "0.164.1"
+  }
+}

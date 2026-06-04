@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>粒子图</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" />
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #05070b;
+      color: #f8fafc;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    #app {
+      position: fixed;
+      inset: 0;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    .glass {
+      background: rgba(8, 13, 23, 0.68);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      box-shadow: 0 18px 50px rgba(0, 0, 0, 0.32);
+      backdrop-filter: blur(16px);
+    }
+
+    input[type="range"] {
+      accent-color: #22d3ee;
+    }
+
+    #video {
+      position: fixed;
+      left: -10px;
+      bottom: -10px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    #controlPanel.collapsed #panelBody {
+      max-height: 0;
+      opacity: 0;
+      padding-top: 0;
+      padding-bottom: 0;
+      margin-top: 0;
+      overflow: hidden;
+      pointer-events: none;
+    }
+
+    #controlPanel.collapsed #panelToggleIcon,
+    #controlPanel.collapsed #panelHandleIcon {
+      transform: rotate(180deg);
+    }
+
+    #panelBody {
+      max-height: 520px;
+      opacity: 1;
+      transition: max-height 0.32s ease, opacity 0.24s ease, padding 0.32s ease, margin 0.32s ease;
+    }
+
+    #panelHandle {
+      cursor: pointer;
+      user-select: none;
+      touch-action: none;
+    }
+
+    .palette-btn {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      border-radius: 6px;
+      border: 1px solid rgba(148, 163, 184, 0.28);
+      background: rgba(15, 23, 42, 0.5);
+      padding: 6px 4px;
+      font-size: 10px;
+      color: #94a3b8;
+      transition: border-color 0.2s, background 0.2s, color 0.2s;
+    }
+
+    .palette-btn:hover {
+      border-color: rgba(34, 211, 238, 0.45);
+      color: #e2e8f0;
+    }
+
+    .palette-btn.active {
+      border-color: rgba(34, 211, 238, 0.75);
+      background: rgba(34, 211, 238, 0.12);
+      color: #67e8f9;
+    }
+
+    .palette-swatch {
+      display: flex;
+      height: 6px;
+      width: 100%;
+      overflow: hidden;
+      border-radius: 3px;
+    }
+
+    .palette-swatch span {
+      flex: 1;
+    }
+
+    .file-input-offscreen {
+      position: fixed;
+      left: -9999px;
+      width: 1px;
+      height: 1px;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    #controlPanel {
+      z-index: 50;
+    }
+
+    #app canvas {
+      pointer-events: auto;
+    }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="emptyState" class="pointer-events-none fixed inset-0 z-[5] grid place-items-center px-6 text-center">
+    <div class="max-w-md">
+      <div class="mx-auto grid h-14 w-14 place-items-center rounded-lg border border-cyan-300/30 bg-cyan-300/10 text-cyan-200">
+        <i class="fa fa-cube" aria-hidden="true"></i>
+      </div>
+      <p id="emptyStateHint" class="mt-4 text-sm leading-6 text-slate-300">模型还没有载入。请点击右下角面板里的「选择 GLB」，选择同目录的 duduniao.glb。</p>
+    </div>
+  </div>
+
+  <section id="controlPanel" class="glass fixed bottom-4 right-4 w-[min(360px,calc(100vw-32px))] rounded-lg">
+    <div class="flex items-center gap-2 px-3 py-2.5">
+      <h1 class="shrink-0 text-base font-semibold leading-tight">粒子图</h1>
+      <span id="gestureLabel" class="min-w-0 flex-1 truncate rounded-md border border-slate-700/80 px-2 py-1.5 text-[11px] text-slate-300">手势：未开启</span>
+      <button id="cameraButton" class="grid h-9 w-9 shrink-0 place-items-center rounded-md bg-cyan-400 text-slate-950 transition hover:bg-cyan-300" title="开启手势控制" type="button">
+        <i class="fa fa-hand-paper-o" aria-hidden="true"></i>
+      </button>
+      <button id="panelToggle" class="grid h-9 w-9 shrink-0 place-items-center rounded-md border border-slate-600/80 text-slate-300 transition hover:border-cyan-400/50 hover:text-cyan-200" title="收起面板" type="button" aria-expanded="true" aria-controls="panelBody">
+        <i id="panelToggleIcon" class="fa fa-chevron-down text-xs transition-transform duration-300" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <div id="panelBody" class="px-3 pb-1">
+      <div class="mb-3">
+        <div class="mb-1.5 text-xs text-slate-400">配色方案</div>
+        <div id="palettePicker" class="grid grid-cols-5 gap-1.5"></div>
+      </div>
+
+      <div class="grid grid-cols-[1fr_auto] items-center gap-3">
+        <label for="progressSlider" class="text-xs text-slate-300">消散 / 聚合</label>
+        <span id="progressText" class="w-12 text-right text-xs tabular-nums text-cyan-200">0%</span>
+        <input id="progressSlider" class="col-span-2 h-8 w-full" type="range" min="0" max="1" step="0.001" value="0" />
+      </div>
+
+      <div class="mt-3 flex flex-wrap items-center gap-2 text-xs text-slate-300">
+        <button
+          id="pickModelButton"
+          type="button"
+          class="inline-flex cursor-pointer items-center gap-2 rounded-md border border-slate-700/80 bg-slate-900/40 px-2.5 py-2 transition hover:border-cyan-400/50 hover:text-cyan-100"
+        >
+          <i class="fa fa-upload text-cyan-200" aria-hidden="true"></i>
+          <span>选择 GLB</span>
+        </button>
+        <input
+          id="fileInput"
+          class="file-input-offscreen"
+          type="file"
+          accept=".glb,.gltf,model/gltf-binary,model/gltf+json"
+          tabindex="-1"
+          aria-hidden="true"
+        />
+        <span id="countLabel" class="rounded-md border border-slate-700/80 px-2.5 py-2">粒子：0</span>
+      </div>
+      <p id="modelStatusLine" class="mt-2 text-[11px] leading-5 text-slate-400">模型：等待载入</p>
+
+      <div class="mt-3 grid gap-1 border-t border-slate-700/70 pt-3 pb-2 text-[11px] leading-5 text-slate-400">
+        <div id="modeScale" class="text-cyan-200">👋 五指张合: 能量爆发 (缩放)</div>
+        <div id="modeFist">👊 握拳: 回聚 + 摆正 + 居中</div>
+        <div id="modeRotate">☝️ 食指滑动: 视角旋转 (锁定缩放)</div>
+        <div id="modeRoll">✌️ 双指旋转: 平面翻转 (旋钮操控)</div>
+      </div>
+    </div>
+
+    <button id="panelHandle" type="button" class="flex w-full items-center justify-center gap-1.5 border-t border-slate-700/60 py-1.5 text-[10px] text-slate-500 transition hover:bg-slate-800/40 hover:text-slate-300" aria-label="收起控制面板">
+      <i id="panelHandleIcon" class="fa fa-chevron-down text-[9px]" aria-hidden="true"></i>
+      <span id="panelHandleText">向下收起</span>
+    </button>
+
+    <p id="status" class="hidden" aria-live="polite"></p>
+  </section>
+
+  <video id="video" autoplay playsinline muted></video>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/vendor/three.module.js",
+        "three/addons/": "/vendor/jsm/"
+      }
+    }
+  </script>
+
+  <script>
+    function setModelStatusEarly(message) {
+      const line = document.querySelector("#modelStatusLine");
+      const hint = document.querySelector("#emptyStateHint");
+      if (line) line.textContent = message ? `模型：${message}` : "模型：等待载入";
+      if (hint && message) hint.textContent = message;
+    }
+    window.setModelStatusEarly = setModelStatusEarly;
+
+    function bindModelFilePicker() {
+      const fileInput = document.querySelector("#fileInput");
+      const pickModelButton = document.querySelector("#pickModelButton");
+      if (!fileInput || !pickModelButton) return;
+
+      pickModelButton.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        fileInput.value = "";
+        fileInput.click();
+      });
+
+      fileInput.addEventListener("change", () => {
+        const file = fileInput.files?.[0];
+        if (!file) return;
+        if (typeof window.__loadModelFile === "function") {
+          window.__loadModelFile(file);
+          return;
+        }
+        setModelStatusEarly("主程序启动中…若长时间无响应，请执行 npm install 后用 npm run dev 打开");
+      });
+    }
+
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", bindModelFilePicker);
+    } else {
+      bindModelFilePicker();
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      window.setTimeout(() => {
+        if (!window.__particleAppBooted) {
+          setModelStatusEarly("Three.js 未加载。请执行 npm install 后，用 npm run dev 打开 http://localhost:5173");
+        }
+      }, 4000);
+    });
+  </script>
+
+  <script type="module" src="./app.mjs"></script>
+</body>
+</html>
